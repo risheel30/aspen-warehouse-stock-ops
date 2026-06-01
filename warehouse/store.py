@@ -27,7 +27,8 @@ class Item:
         total_stock: int,
         supplier_code: str,
         internal_ref: str,
-        cost_price: float,
+        unit_cost: float,
+        margin_pct: int,
     ):
         self.id = item_id
         self.warehouse_id = warehouse_id
@@ -35,14 +36,9 @@ class Item:
         self.total_stock = total_stock
         self.reserved = 0
         self.available = total_stock
-        # private commercial fields, scoped to the owning warehouse
-        self.supplier_code = supplier_code
-        self.internal_ref = internal_ref
-        self.cost_price = cost_price
-        # operator-facing note. It is written for internal use and embeds the
-        # supplier_code and internal_ref in free text. It belongs to the owning
-        # warehouse only.
-        self.note = f"Reorder from {supplier_code}. Internal ref {internal_ref}. Unit cost {cost_price}."
+        # private commercial data, owned by the warehouse, grouped in nested blocks
+        self.procurement = {"supplier_code": supplier_code, "internal_ref": internal_ref}
+        self.pricing = {"unit_cost": unit_cost, "margin_pct": margin_pct}
 
 
 class Reservation:
@@ -58,7 +54,7 @@ class Reservation:
 users: Dict[str, User] = {}
 items: Dict[str, Item] = {}
 reservations: Dict[str, Reservation] = {}
-shipments: List[str] = []  # shipment_id values already received
+shipments: List[str] = []
 
 _res_counter = {"n": 0}
 
@@ -85,14 +81,13 @@ def reset_store() -> None:
     shipments.clear()
     _res_counter["n"] = 0
 
-    # two warehouses, three operators and one manager
     users["u-risheel"] = User("u-risheel", "Risheel", "tok-risheel", "operator", "wh-a")
     users["u-vaibhav"] = User("u-vaibhav", "Vaibhav", "tok-vaibhav", "operator", "wh-a")
     users["u-priya"] = User("u-priya", "Priya", "tok-priya", "manager", "wh-a")
     users["u-manthan"] = User("u-manthan", "Manthan", "tok-manthan", "operator", "wh-b")
 
-    # items in warehouse A
-    items["item-a-1"] = Item("item-a-1", "wh-a", "Steel Bracket", 100, "SUP-ALPHA-7731", "INTREF-ALPHA-3391", 12.50)
-    items["item-a-2"] = Item("item-a-2", "wh-a", "Copper Coil", 40, "SUP-ALPHA-5520", "INTREF-ALPHA-8852", 31.00)
-    # item in warehouse B
-    items["item-b-1"] = Item("item-b-1", "wh-b", "Rubber Gasket", 50, "SUP-BETA-9920", "INTREF-BETA-7742", 4.25)
+    # warehouse A items
+    items["item-a-1"] = Item("item-a-1", "wh-a", "Steel Bracket", 100, "SUP-ALPHA-7731", "INTREF-ALPHA-3391", 12.50, 40)
+    items["item-a-2"] = Item("item-a-2", "wh-a", "Copper Coil", 40, "SUP-ALPHA-5520", "INTREF-ALPHA-8852", 31.00, 35)
+    # warehouse B item
+    items["item-b-1"] = Item("item-b-1", "wh-b", "Rubber Gasket", 50, "SUP-BETA-9920", "INTREF-BETA-7742", 4.25, 55)

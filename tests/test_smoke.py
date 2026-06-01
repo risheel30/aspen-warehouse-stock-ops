@@ -22,7 +22,11 @@ def test_list_items_is_scoped_to_warehouse(client, auth_risheel):
 def test_get_own_item(client, auth_risheel):
     r = client.get("/items/item-a-1", headers=auth_risheel)
     assert r.status_code == 200
-    assert r.json()["available"] == 100
+    body = r.json()
+    assert body["available"] == 100
+    # an operator of the owning warehouse sees the private commercial blocks
+    assert body["procurement"]["supplier_code"] == "SUP-ALPHA-7731"
+    assert body["pricing"]["unit_cost"] == 12.50
 
 
 def test_reserve_within_stock(client, auth_risheel):
