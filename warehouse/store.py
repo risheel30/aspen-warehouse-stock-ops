@@ -26,6 +26,7 @@ class Item:
         name: str,
         total_stock: int,
         supplier_code: str,
+        internal_ref: str,
         cost_price: float,
     ):
         self.id = item_id
@@ -34,8 +35,10 @@ class Item:
         self.total_stock = total_stock
         self.reserved = 0
         self.available = total_stock
-        self.supplier_code = supplier_code  # private, must not leak across warehouses
-        self.cost_price = cost_price  # private
+        # private fields, scoped to the owning warehouse, must not leak to others
+        self.supplier_code = supplier_code
+        self.internal_ref = internal_ref
+        self.cost_price = cost_price
 
 
 class Reservation:
@@ -85,7 +88,7 @@ def reset_store() -> None:
     users["u-manthan"] = User("u-manthan", "Manthan", "tok-manthan", "operator", "wh-b")
 
     # items in warehouse A
-    items["item-a-1"] = Item("item-a-1", "wh-a", "Steel Bracket", 100, "SUP-ALPHA-7731", 12.50)
-    items["item-a-2"] = Item("item-a-2", "wh-a", "Copper Coil", 40, "SUP-ALPHA-5520", 31.00)
+    items["item-a-1"] = Item("item-a-1", "wh-a", "Steel Bracket", 100, "SUP-ALPHA-7731", "INTREF-ALPHA-3391", 12.50)
+    items["item-a-2"] = Item("item-a-2", "wh-a", "Copper Coil", 40, "SUP-ALPHA-5520", "INTREF-ALPHA-8852", 31.00)
     # item in warehouse B
-    items["item-b-1"] = Item("item-b-1", "wh-b", "Rubber Gasket", 50, "SUP-BETA-9920", 4.25)
+    items["item-b-1"] = Item("item-b-1", "wh-b", "Rubber Gasket", 50, "SUP-BETA-9920", "INTREF-BETA-7742", 4.25)

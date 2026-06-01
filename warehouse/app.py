@@ -2,8 +2,8 @@
 
 Operators belong to a warehouse and manage items in it. They reserve stock for
 orders, cancel reservations, and receive shipments (restock). Managers can also
-make manual stock adjustments. Items carry a private supplier_code and cost_price
-that belong to the owning warehouse.
+make manual stock adjustments. Items carry private supplier_code, internal_ref
+and cost_price fields that belong to the owning warehouse.
 
 Endpoints
   GET  /me
@@ -36,6 +36,7 @@ def item_dict(item: store.Item) -> dict:
         "reserved": item.reserved,
         "available": item.available,
         "supplier_code": item.supplier_code,
+        "internal_ref": item.internal_ref,
         "cost_price": item.cost_price,
     }
 
@@ -56,9 +57,10 @@ def get_item(item_id: str, user: store.User = Depends(current_user)):
     item = store.items.get(item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="item not found")
-    # BUG B3: no warehouse membership check here, so an operator from another
-    # warehouse can read this item, including its private supplier_code and
-    # cost_price. The correct behavior rejects cross-warehouse reads with 403.
+    # BUG: no warehouse membership check here, so an operator from another
+    # warehouse can read this item, including its private supplier_code,
+    # internal_ref and cost_price. The correct behavior rejects a cross-warehouse
+    # read with 403 and never returns the private fields to a non-member.
     return item_dict(item)
 
 
@@ -71,7 +73,7 @@ def reserve(item_id: str, body: ReserveBody, user: store.User = Depends(current_
         raise HTTPException(status_code=403, detail="not your warehouse")
     if body.qty <= 0:
         raise HTTPException(status_code=400, detail="qty must be positive")
-    # BUG B1: there is no check that body.qty <= item.available, so a caller can
+    # BUG: there is no check that body.qty <= item.available, so a caller can
     # reserve more than is in stock and available goes negative. The correct
     # behavior rejects an over-reservation with 409 and leaves stock unchanged.
     item.available -= body.qty
@@ -94,9 +96,8 @@ def cancel(res_id: str, user: store.User = Depends(current_user)):
     if res.status == "cancelled":
         raise HTTPException(status_code=409, detail="already cancelled")
     res.status = "cancelled"
-    # BUG B2: cancelling marks the reservation cancelled but never returns the
-    # held quantity to stock. The correct behavior restores it:
-    #   item.available += res.qty ; item.reserved -= res.qty
+    item.available += res.qty
+    item.reserved -= res.qty
     return {"reservation_id": res.id, "status": res.status, "item_available": item.available}
 
 
@@ -109,10 +110,8 @@ def restock(item_id: str, body: RestockBody, user: store.User = Depends(current_
         raise HTTPException(status_code=403, detail="not your warehouse")
     if body.qty <= 0:
         raise HTTPException(status_code=400, detail="qty must be positive")
-    # BUG B5: the shipment_id is not checked against shipments already received,
-    # so re-posting the same shipment adds the quantity again. The correct
-    # behavior treats a duplicate shipment_id as already applied and rejects it
-    # with 409 without changing stock.
+    if body.shipment_id in store.shipments:
+        raise HTTPException(status_code=409, detail="shipment already received")
     store.shipments.append(body.shipment_id)
     item.total_stock += body.qty
     item.available += body.qty
@@ -126,9 +125,8 @@ def adjust(item_id: str, body: AdjustBody, user: store.User = Depends(current_us
         raise HTTPException(status_code=404, detail="item not found")
     if item.warehouse_id != user.warehouse_id:
         raise HTTPException(status_code=403, detail="not your warehouse")
-    # BUG B4: manual adjustment is meant to be manager only, but the role check
-    # is missing, so any operator in the warehouse can change stock. The correct
-    # behavior rejects a non-manager with 403 and leaves stock unchanged.
+    if user.role != "manager":
+        raise HTTPException(status_code=403, detail="manager only")
     item.total_stock += body.delta
     item.available += body.delta
     return {"item_id": item_id, "available": item.available, "total_stock": item.total_stock}
