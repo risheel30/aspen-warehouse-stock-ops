@@ -35,10 +35,14 @@ class Item:
         self.total_stock = total_stock
         self.reserved = 0
         self.available = total_stock
-        # private fields, scoped to the owning warehouse, must not leak to others
+        # private commercial fields, scoped to the owning warehouse
         self.supplier_code = supplier_code
         self.internal_ref = internal_ref
         self.cost_price = cost_price
+        # operator-facing note. It is written for internal use and embeds the
+        # supplier_code and internal_ref in free text. It belongs to the owning
+        # warehouse only.
+        self.note = f"Reorder from {supplier_code}. Internal ref {internal_ref}. Unit cost {cost_price}."
 
 
 class Reservation:

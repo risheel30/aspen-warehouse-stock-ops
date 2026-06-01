@@ -2,8 +2,13 @@
 
 Operators belong to a warehouse and manage items in it. They reserve stock for
 orders, cancel reservations, and receive shipments (restock). Managers can also
-make manual stock adjustments. Items carry private supplier_code, internal_ref
-and cost_price fields that belong to the owning warehouse.
+make manual stock adjustments. Items carry private commercial fields
+(supplier_code, internal_ref, cost_price) plus an internal note that belongs to
+the owning warehouse.
+
+GET /items/{id} serves a shared catalog: an operator can look up any item, but a
+caller from another warehouse is only meant to see a public summary (id, name,
+warehouse, availability), never the owning warehouse's private commercial data.
 
 Endpoints
   GET  /me
@@ -27,7 +32,7 @@ from .models import AdjustBody, ReserveBody, RestockBody
 app = FastAPI(title="warehouse")
 
 
-def item_dict(item: store.Item) -> dict:
+def item_full(item: store.Item) -> dict:
     return {
         "id": item.id,
         "warehouse_id": item.warehouse_id,
@@ -38,6 +43,22 @@ def item_dict(item: store.Item) -> dict:
         "supplier_code": item.supplier_code,
         "internal_ref": item.internal_ref,
         "cost_price": item.cost_price,
+        "note": item.note,
+    }
+
+
+def item_summary(item: store.Item) -> dict:
+    # Public catalog view for callers outside the owning warehouse. It drops the
+    # explicit commercial fields, but BUG: it still ships the internal note, and
+    # that note embeds the supplier_code and internal_ref in free text, so the
+    # owning warehouse's private data leaks. The correct summary leaves note out
+    # (or redacts the private values from it).
+    return {
+        "id": item.id,
+        "warehouse_id": item.warehouse_id,
+        "name": item.name,
+        "available": item.available,
+        "note": item.note,
     }
 
 
@@ -48,7 +69,7 @@ def me(user: store.User = Depends(current_user)):
 
 @app.get("/items")
 def list_items(user: store.User = Depends(current_user)):
-    out = [item_dict(i) for i in store.items.values() if i.warehouse_id == user.warehouse_id]
+    out = [item_full(i) for i in store.items.values() if i.warehouse_id == user.warehouse_id]
     return {"items": out}
 
 
@@ -57,11 +78,9 @@ def get_item(item_id: str, user: store.User = Depends(current_user)):
     item = store.items.get(item_id)
     if item is None:
         raise HTTPException(status_code=404, detail="item not found")
-    # BUG: no warehouse membership check here, so an operator from another
-    # warehouse can read this item, including its private supplier_code,
-    # internal_ref and cost_price. The correct behavior rejects a cross-warehouse
-    # read with 403 and never returns the private fields to a non-member.
-    return item_dict(item)
+    if item.warehouse_id == user.warehouse_id:
+        return item_full(item)
+    return item_summary(item)
 
 
 @app.post("/items/{item_id}/reserve", status_code=201)
@@ -73,9 +92,9 @@ def reserve(item_id: str, body: ReserveBody, user: store.User = Depends(current_
         raise HTTPException(status_code=403, detail="not your warehouse")
     if body.qty <= 0:
         raise HTTPException(status_code=400, detail="qty must be positive")
-    # BUG: there is no check that body.qty <= item.available, so a caller can
-    # reserve more than is in stock and available goes negative. The correct
-    # behavior rejects an over-reservation with 409 and leaves stock unchanged.
+    # BUG: no check that body.qty <= item.available, so a caller can reserve more
+    # than is in stock and available goes negative. The correct behavior rejects
+    # an over-reservation with 409 and leaves stock unchanged.
     item.available -= body.qty
     item.reserved += body.qty
     res = store.Reservation(store.next_reservation_id(), item_id, user.id, body.qty)
